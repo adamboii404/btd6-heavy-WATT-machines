@@ -2,7 +2,7 @@ using BTD_Mod_Helper;
 using DeathbringerMod;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(DeathbringerMain), "Deathbringer", "0.1.0", "adamboii404")]
+[assembly: MelonInfo(typeof(DeathbringerMain), DeathbringerMod.ModHelperData.Name, DeathbringerMod.ModHelperData.Version, DeathbringerMod.ModHelperData.RepoOwner)]
 [assembly: MelonGame("Ninja Kiwi", "BloonsTD6")]
 
 namespace DeathbringerMod;
