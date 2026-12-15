@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net6.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <Optimize>True</Optimize>
+        <AssemblyName>DeathbringerMod</AssemblyName>
+        <RootNamespace>DeathbringerMod</RootNamespace>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    </PropertyGroup>
+
+    <!-- Embedded art: put Deathbringer-Icon.png, Deathbringer-Portrait.png etc. in /Resources -->
+    <ItemGroup>
+        <EmbeddedResource Include="Resources\**\*.png" />
+    </ItemGroup>
+
+    <!--
+        btd6.targets comes from the "BTD6 Mod Sources" folder that the BTD6 Mod Helper
+        "Create Mod" button / doombubbles' template sets up in your Documents folder.
+        It points at your BTD6 install and references MelonLoader + Mod Helper for you.
+        Copy this repo into that folder (next to btd6.targets) so this path resolves.
+    -->
+    <Import Project="..\btd6.targets" />
+
+</Project>
