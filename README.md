@@ -21,18 +21,19 @@ overheats if you run it too hard.
 | 5 | The Doom Machine | 47000 | Doom gun (500 damage, 6s cooldown), buffs all weapons, Slam Jump does 1200 on a 10s cooldown |
 
 ## Status
-This is a first scaffold. **It has not been compiled or run**, because building needs a BTD6 install.
-What is written:
-- Tower, all 5 upgrades with the stats/costs/descriptions above (`Deathbringer.cs`, `Upgrades.cs`, `Weapons.cs`)
-- Heat / stall state machine with the three speed modes (`HeatSystem.cs`)
+All the features above are now written, but **nothing has been compiled or run** (building needs a BTD6 install),
+so expect some compile errors and tuning on the first build. Files:
+- `Deathbringer.cs`, `Upgrades.cs`, `Weapons.cs`: tower, 5 upgrades, weapons, Slam Jump ability
+- `HeatSystem.cs`: Slow/Fast/Flank speed, temperature, stall (sits down, weapons stop), synthesized beep
+- `ControlPanel.cs`: control system buttons and temperature meter in the tower menu (Harmony patches)
 
-Still to do (marked `TODO` in the code):
-- Hooking the speed modes into actual movement speed
-- Sit-down stall and the beep sound
-- The Slow/Fast/Flank + temperature meter UI in the upgrade menu (Mod Helper `ModHelperPanel`)
-- Slam Jump: `SlamAbility.Build` clones a placeholder vanilla ability and probably needs rebuilding
+Most likely to need fixing in-game (these touch BTD6 internals that Mod Helper's docs don't cover):
+- `ControlPanel.cs`: menu patch targets, panel position and sprite names
+- `HeatSystem.cs`: runtime model edits via `UpdateRootModel`, heli speed, stall behavior
+- `Upgrades.cs` `SlamAbility`: copies a vanilla map-targeted ability; no real jump arc or landing visuals yet
+- `Weapons.cs`: weapons are cloned from vanilla attacks (Bomb Shooter, Dart Monkey, Sniper); ranges and visuals are guesses
 - Art: add your own `Deathbringer-Icon.png`, `Deathbringer-Portrait.png` and a display to `Resources/`.
-  The tower currently has no custom model, so it will show the Heli Pilot until you add one.
+  Until then the tower shows as the Heli Pilot.
 
 ## Building
 1. Install MelonLoader and BTD6 Mod Helper into BTD6.

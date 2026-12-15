@@ -52,7 +52,8 @@ public class SlamJump : ModUpgrade<Deathbringer>
 
     public override void ApplyUpgrade(TowerModel towerModel)
     {
-        towerModel.AddBehavior(SlamAbility.Build(damage: 300f, cooldown: 20f));
+        var slam = SlamAbility.Build(damage: 300f, cooldown: 20f);
+        if (slam != null) towerModel.AddBehavior(slam);
     }
 }
 
@@ -67,7 +68,7 @@ public class FlamingSpeed : ModUpgrade<Deathbringer>
     public override void ApplyUpgrade(TowerModel towerModel)
     {
         // Faster, more pierce, plus the flamethrower.
-        HeatTuning.SpeedBoost(towerModel, 1.25f);
+        // The speed bonus itself is applied at runtime by HeatSystem (tier 4+ = +25%).
         var gun = towerModel.GetAttackModel().weapons[0];
         gun.projectile.pierce += 2f;
         towerModel.AddBehavior(Flamethrower.Build());
@@ -111,26 +112,41 @@ public class TheDoomMachine : ModUpgrade<Deathbringer>
 
 public static class SlamAbility
 {
+    /// <summary>
+    /// Slam Jump: aim at a spot on the map, land there and deal AOE damage.
+    /// Built by finding a vanilla ability that already targets a map point (so the aiming UI and
+    /// the activation plumbing exist) and swapping in our damage and cooldown.
+    /// UNVERIFIED in-game: the real jump arc and landing shockwave visuals are still to do.
+    /// </summary>
     public static AbilityModel Build(float damage, float cooldown)
     {
-        // Clone a vanilla ability that targets a spot on the map and repurpose it.
-        // Placeholder: swap in a real jump + landing shockwave once the display is in.
-        var template = Il2CppAssets.Scripts.Unity.Game.instance.model
-            .GetTowerFromId("MortarMonkey-050").GetAbility().Duplicate();
-        template.name = "AbilityModel_SlamJump";
-        template.displayName = "Slam Jump";
-        template.Cooldown = cooldown;
-        template.GetDescendant<Il2CppAssets.Scripts.Models.Towers.Projectiles.Behaviors.DamageModel>()
-            .damage = damage;
-        return template;
-    }
-}
+        var game = Il2CppAssets.Scripts.Unity.Game.instance.model;
 
-public static class HeatTuning
-{
-    // Speed boost is handled by the movement mode multiplier; this just bumps the base movement.
-    public static void SpeedBoost(TowerModel tower, float multiplier)
-    {
-        // TODO: scale the Heli movement speed (HeliMovementModel.maxSpeed) by `multiplier`.
+        AbilityModel template = null;
+        foreach (var tower in game.towers)
+        {
+            var ability = tower.GetAbility();
+            if (ability == null) continue;
+            if (ability.GetDescendants<Il2CppAssets.Scripts.Models.Towers.Behaviors.Attack.Behaviors.TargetSelectedPointModel>()
+                    .Count > 0)
+            {
+                template = ability;
+                break;
+            }
+        }
+
+        if (template == null)
+        {
+            MelonLoader.MelonLogger.Warning("Slam Jump: no vanilla map-targeted ability found to copy.");
+            return null;
+        }
+
+        var slam = template.Duplicate();
+        slam.name = "AbilityModel_SlamJump";
+        slam.displayName = "Slam Jump";
+        slam.Cooldown = cooldown;
+        foreach (var dmg in slam.GetDescendants<Il2CppAssets.Scripts.Models.Towers.Projectiles.Behaviors.DamageModel>().ToList())
+            dmg.damage = damage;
+        return slam;
     }
 }

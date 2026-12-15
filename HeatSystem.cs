@@ -1,8 +1,10 @@
 using BTD_Mod_Helper.Api;
 using BTD_Mod_Helper.Extensions;
-using Il2CppAssets.Scripts;
+using Il2CppAssets.Scripts.Models.Towers;
+using Il2CppAssets.Scripts.Models.Towers.Behaviors;
 using Il2CppAssets.Scripts.Simulation.Towers;
 using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+using UnityEngine;
 
 namespace DeathbringerMod;
 
@@ -13,7 +15,7 @@ public enum MoveMode
     Flank
 }
 
-/// <summary>Per-tower state for the temperature meter and speed control.</summary>
+/// <summary>Per-tower state for the temperature meter and speed control. Pure logic, no game calls.</summary>
 public class DeathbringerState
 {
     public const float MinTemp = 20f;
@@ -26,8 +28,11 @@ public class DeathbringerState
     public bool Stalled;
     public float BeepTimer;
 
-    // Movement speed multiplier and heating/cooling rate (degrees per second) for each mode.
-    // Tweak these in-game; the faster the mode, the hotter it runs.
+    // Runtime bookkeeping used by the game adapter.
+    public float BaseSpeed = -1f;     // the heli movement speed with no mode multiplier applied
+    public MoveMode AppliedMode = (MoveMode) (-1);
+    public bool AppliedStalled;
+
     public float SpeedMultiplier => Mode switch
     {
         MoveMode.Slow => 0.5f,
@@ -36,15 +41,16 @@ public class DeathbringerState
         _ => 1f
     };
 
+    // Degrees per second. Faster mode = hotter.
     private float HeatRate => Mode switch
     {
-        MoveMode.Slow => -2f, // cools slowly while walking slow
+        MoveMode.Slow => -2f,
         MoveMode.Fast => 6f,
         MoveMode.Flank => 14f,
         _ => 0f
     };
 
-    private const float StallCoolRate = 8f; // cooling while sitting down
+    private const float StallCoolRate = 8f;
 
     /// <summary>Advances the state machine. Returns true on frames where a stall beep should play.</summary>
     public bool Tick(float dt)
@@ -78,27 +84,31 @@ public class DeathbringerState
             }
         }
 
-        Temperature = System.Math.Max(MinTemp, Temperature);
+        Temperature = Mathf.Max(MinTemp, Temperature);
         return beep;
     }
 }
 
 public static class HeatSystem
 {
-    private static readonly Dictionary<ObjectId, DeathbringerState> States = new();
+    private static readonly Dictionary<uint, DeathbringerState> States = new();
+
+    public static bool IsDeathbringer(Tower tower) =>
+        tower?.towerModel != null && tower.towerModel.baseId == ModContent.TowerID<Deathbringer>();
 
     public static DeathbringerState GetState(Tower tower)
     {
-        if (!States.TryGetValue(tower.Id, out var state))
+        var key = tower.Id.Id;
+        if (!States.TryGetValue(key, out var state))
         {
             state = new DeathbringerState();
-            States[tower.Id] = state;
+            States[key] = state;
         }
 
         return state;
     }
 
-    public static void Remove(Tower tower) => States.Remove(tower.Id);
+    public static void Clear() => States.Clear();
 
     public static void Tick(float dt)
     {
@@ -106,37 +116,88 @@ public static class HeatSystem
 
         foreach (var tower in InGame.instance.GetTowers())
         {
-            if (tower?.towerModel == null || !tower.towerModel.baseId.Equals(ModContent.TowerID<Deathbringer>()))
-                continue;
+            if (!IsDeathbringer(tower)) continue;
 
             var state = GetState(tower);
-            var wasStalled = state.Stalled;
             var beep = state.Tick(dt);
 
-            if (state.Stalled != wasStalled)
-                Adapter.SetStalled(tower, state.Stalled);
+            if (state.Mode != state.AppliedMode || state.Stalled != state.AppliedStalled)
+                Adapter.Apply(tower, state);
+
             if (beep)
-                Adapter.PlayBeep(tower);
+                Adapter.PlayBeep();
         }
     }
 
     /// <summary>
-    /// Everything that touches the live game lives here so the logic above stays testable.
-    /// These are the parts that need to be finished and tuned against a real BTD6 install.
+    /// Everything that touches the live game. UNVERIFIED against a real BTD6 install:
+    /// it follows the common "clone the tower model, edit it, UpdateRootModel" pattern.
     /// </summary>
     private static class Adapter
     {
-        public static void SetStalled(Tower tower, bool stalled)
+        private const float StallRateFactor = 1000f; // makes weapons practically never fire while sat down
+
+        public static void Apply(Tower tower, DeathbringerState state)
         {
-            // TODO: sit down = stop movement + stop attacking, stand back up on recovery.
-            // Likely approach: add/remove a mutator that zeroes the heli movement speed and
-            // disables attacks, and swap the display to a "sitting" pose.
-            MelonLoader.MelonLogger.Msg($"Deathbringer {(stalled ? "STALLED" : "recovered")}");
+            var model = tower.towerModel.Duplicate();
+            var heli = model.GetBehavior<HeliMovementModel>();
+
+            // The vanilla heli speed, remembered the first time we see this tower.
+            if (heli != null && state.BaseSpeed < 0f)
+                state.BaseSpeed = heli.maxSpeed;
+
+            var wasStalled = state.AppliedStalled;
+
+            if (heli != null)
+            {
+                // Flaming Speed (tier 4+) makes the machine 25% faster on top of the mode multiplier.
+                var upgradeSpeed = tower.towerModel.tiers[0] >= 4 ? 1.25f : 1f;
+                heli.maxSpeed = state.Stalled ? 0.01f : state.BaseSpeed * upgradeSpeed * state.SpeedMultiplier;
+            }
+
+            // Stall = sit down: weapons basically stop firing. Recovery undoes it.
+            if (state.Stalled && !wasStalled)
+            {
+                foreach (var attack in model.GetAttackModels())
+                foreach (var weapon in attack.weapons)
+                    weapon.Rate *= StallRateFactor;
+            }
+            else if (!state.Stalled && wasStalled)
+            {
+                foreach (var attack in model.GetAttackModels())
+                foreach (var weapon in attack.weapons)
+                    weapon.Rate /= StallRateFactor;
+            }
+
+            tower.UpdateRootModel(model);
+
+            state.AppliedMode = state.Mode;
+            state.AppliedStalled = state.Stalled;
+
+            if (state.Stalled != wasStalled)
+                MelonLoader.MelonLogger.Msg($"Deathbringer {(state.Stalled ? "overheated, sitting down" : "cooled down, back up")}");
         }
 
-        public static void PlayBeep(Tower tower)
+        private static AudioClip _beep;
+
+        /// <summary>A synthesized beep, so no audio asset is needed.</summary>
+        public static void PlayBeep()
         {
-            // TODO: play a beep sound (load a .wav from Resources and play via Mod Helper's audio API).
+            if (_beep == null)
+            {
+                const int rate = 44100;
+                var samples = new float[rate / 5]; // 0.2 s
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    var fade = 1f - i / (float) samples.Length;
+                    samples[i] = Mathf.Sin(2f * Mathf.PI * 880f * i / rate) * 0.3f * fade;
+                }
+
+                _beep = AudioClip.Create("DeathbringerBeep", samples.Length, 1, rate, false);
+                _beep.SetData(samples, 0);
+            }
+
+            AudioSource.PlayClipAtPoint(_beep, Vector3.zero);
         }
     }
 }

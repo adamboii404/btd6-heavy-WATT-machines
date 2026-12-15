@@ -3,7 +3,9 @@ using Il2CppAssets.Scripts.Models;
 using Il2CppAssets.Scripts.Models.Towers;
 using Il2CppAssets.Scripts.Models.Towers.Behaviors.Attack;
 using Il2CppAssets.Scripts.Models.Towers.Projectiles;
+using Il2CppAssets.Scripts.Models.Towers.Behaviors.Attack.Behaviors;
 using Il2CppAssets.Scripts.Models.Towers.Projectiles.Behaviors;
+using Il2CppAssets.Scripts.Models.Bloons.Behaviors;
 using Il2CppAssets.Scripts.Unity;
 
 namespace DeathbringerMod;
@@ -25,6 +27,12 @@ public static class Stomp
         weapon.projectile.GetBehavior<CreateProjectileOnContactModel>()?.projectile
             .GetDamageModel().damage = 30f;
         bomb.range = 22f; // very short, it's a stomp
+
+        // Stun shockwave: borrow the stun from Bloon Impact (Bomb Shooter 4-0-0).
+        var stun = Game.instance.model.GetTowerFromId("BombShooter-400")?.GetDescendants<SlowModel>().ToList();
+        if (stun != null && stun.Count > 0)
+            weapon.projectile.AddBehavior(stun[0].Duplicate());
+
         tower.AddBehavior(bomb);
     }
 }
